@@ -49,7 +49,9 @@ images2 = get_chinese_images(source_dir2)
 common_chars = list(set(images1.keys()) & set(images2.keys()))
 print("共同符合條件的中文檔案數量:", len(common_chars))
 
-select_count = min(800, len(common_chars))
+# select_count = min(800, len(common_chars))
+select_count = len(common_chars)
+# select_count = 20
 selected_chars = random.sample(common_chars, select_count)
 print("隨機挑選的中文檔案:", selected_chars)
 
