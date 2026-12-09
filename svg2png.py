@@ -6,9 +6,11 @@ InkTrace 寫好的字存在：https://github.com/{帳號}/{倉庫}/tree/main/fon
 本程式會：
   1. 只取 font_dataset/{稿紙}/工整（硬筆）的 SVG，「潦草」（毛筆）不使用
   2. 只下載「千字文」稿紙；同一個字寫了好幾次（天.svg、天-2.svg）只取第一個
-  3. 鋪上白底、轉成灰階 PNG（SVG 是透明背景，直接讀會變黑塊）
+  3. 先把下載的 SVG 存到硬碟保留下來（預設在本檔旁邊的 svg\{學號}），
+     檔名改成 Unicode 編碼：天.svg → U+5929.svg（InkTrace 原檔名像 ".svg 在 Windows 上存不了）
+  4. 再從存好的 SVG 鋪上白底、轉成灰階 PNG（SVG 是透明背景，直接讀會變黑塊）
        訓練用 96×96（預設）；打包字型用 300×300（packing\pack_font.py 會自動呼叫本程式）
-  4. 檔名改成 Unicode 編碼：天.svg → U+5929.png
+     PNG 檔名跟 SVG 對應：U+5929.svg → U+5929.png
 
 環境：FontDiffuser-Finetune（需要 pymupdf，安裝方式見 README_本機流程.md）
 
@@ -21,7 +23,7 @@ InkTrace 寫好的字存在：https://github.com/{帳號}/{倉庫}/tree/main/fon
 
   也可以直接改下面「設定」區的值，之後只要執行 python svg2png.py
 
-轉好之後（預設輸出在本檔旁邊的 png\{學號}）：
+轉好之後（預設 SVG 在本檔旁邊的 svg\{學號}，PNG 在 png\{學號}）：
   把 png\{學號} 整個資料夾複製到 fontdiffuser-finetune\split_train_test\ 底下，再
   cd split_train_test
   python local_split_data.py --folder_param {學號}
@@ -43,10 +45,10 @@ from pathlib import Path
 from PIL import Image
 
 # ===== 設定（命令列參數會覆蓋這裡的值）=====
-GITHUB_USERNAME = "lctung"   # GitHub 帳號，例：lctung
-REPO_NAME = "test"         # 倉庫名稱，例：test
+GITHUB_USERNAME = ""   # GitHub 帳號，例：lctung
+REPO_NAME = ""         # 倉庫名稱，例：test
 PAPER_NAME = "千字文"   # 固定下載「千字文」稿紙
-STYLE_NAME = "114598033"        # 輸出資料夾名稱，請填學號；空白就用 GitHub 帳號
+STYLE_NAME = ""        # 輸出資料夾名稱，請填學號；空白就用 GitHub 帳號
 OUTPUT_SIZE = 96       # FontDiffuser 訓練用 96×96
 # ==========================================
 
@@ -253,7 +255,8 @@ def main():
     parser.add_argument("--style", default=STYLE_NAME, help="輸出資料夾名稱，請填學號（空白就用 GitHub 帳號）")
     parser.add_argument("--private", action="store_true",
                         help="私人倉庫：執行後輸入 GitHub token（也可以先設定環境變數 GITHUB_TOKEN）")
-    parser.add_argument("--out_dir", default="", help="輸出資料夾（預設：本檔旁邊的 png\\{style}）")
+    parser.add_argument("--svg_dir", default="", help="下載的 SVG 存放資料夾（預設：本檔旁邊的 svg\\{style}）")
+    parser.add_argument("--out_dir", default="", help="PNG 輸出資料夾（預設：本檔旁邊的 png\\{style}）")
     parser.add_argument("--size", type=int, default=OUTPUT_SIZE, help="輸出大小（預設 96 訓練用；打包字型用 300）")
     args = parser.parse_args()
 
@@ -280,7 +283,27 @@ def main():
     if unknown:
         print(f"無法辨識檔名，略過 {len(unknown)} 個：{'、'.join(unknown)}")
 
-    out_dir = Path(args.out_dir) if args.out_dir else Path(__file__).resolve().parent / "png" / style
+    here = Path(__file__).resolve().parent
+    svg_dir = Path(args.svg_dir) if args.svg_dir else here / "svg" / style
+    out_dir = Path(args.out_dir) if args.out_dir else here / "png" / style
+    if svg_dir.resolve() == out_dir.resolve():
+        parser.error("--svg_dir 和 --out_dir 不能是同一個資料夾")
+
+    # 把 SVG 存起來保留
+    svg_dir.mkdir(parents=True, exist_ok=True)
+    old = list(svg_dir.glob("U+*.svg"))
+    for f in old:
+        f.unlink()
+    if old:
+        print(f"已清除 SVG 資料夾裡上一次的 {len(old)} 個 SVG")
+    saved = []  # [(原本的 稿紙/檔名, 存好的 SVG 路徑)]
+    for char, (label, data) in sorted(chosen.items()):
+        path = svg_dir / f"U+{ord(char):04X}.svg"
+        path.write_bytes(data)
+        saved.append((label, path))
+    print(f"已保留 {len(saved)} 個 SVG：{svg_dir}")
+
+    # 從存好的 SVG 轉成 PNG
     out_dir.mkdir(parents=True, exist_ok=True)
     old = list(out_dir.glob("U+*.png"))
     for f in old:  # 只清掉上一次轉出來的 U+XXXX.png，資料夾裡其他檔案不動
@@ -290,13 +313,14 @@ def main():
 
     print(f"轉檔中（{renderer_name}，{args.size}×{args.size} 白底）")
     failed = []
-    for i, (char, (label, data)) in enumerate(sorted(chosen.items()), 1):
+    for i, (label, svg_path) in enumerate(saved, 1):
         try:
-            to_white_gray(render(data, args.size), args.size).save(out_dir / f"U+{ord(char):04X}.png")
+            png = to_white_gray(render(svg_path.read_bytes(), args.size), args.size)
+            png.save(out_dir / f"{svg_path.stem}.png")
         except Exception as e:  # 單一檔案壞掉不影響其他字
-            failed.append(f"{label}（{e}）")
-        if i % 200 == 0 or i == len(chosen):
-            print(f"  已轉檔 {i}/{len(chosen)}")
+            failed.append(f"{svg_path.name}（原檔 {label}；{e}）")
+        if i % 200 == 0 or i == len(saved):
+            print(f"  已轉檔 {i}/{len(saved)}")
 
     print("\n轉檔結果")
     print(f"  SVG 檔案：{len(svgs)}")
@@ -305,7 +329,8 @@ def main():
     print(f"  失敗：{len(failed)}")
     for item in failed:
         print("   -", item)
-    print(f"  輸出資料夾：{out_dir}")
+    print(f"  SVG 保留在：{svg_dir}")
+    print(f"  PNG 輸出資料夾：{out_dir}")
     if args.size == TRAIN_SIZE:
         print("\n下一步：把這個資料夾整個複製到 fontdiffuser-finetune\\split_train_test\\ 底下，再執行")
         print("  cd split_train_test")
