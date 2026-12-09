@@ -184,9 +184,11 @@ wandb
 
 # 保留空資料夾但忽略內容
 outputs_generater_character_list/*
+outputs_generater_character_list_*
 !outputs_generater_character_list/.gitkeep
 
 outputs/*
+outputs_*
 !outputs/.gitkeep
 
 # 完全排除 ttf 資料夾（不保留）
@@ -207,5 +209,4 @@ data_examples/sampling/*
 # 但保留 sampling 資料夾本身（需要裡面有個空檔案）
 !data_examples/sampling/.gitkeep
 
-
-
+png
