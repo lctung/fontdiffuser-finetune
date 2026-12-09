@@ -210,3 +210,4 @@ data_examples/sampling/*
 !data_examples/sampling/.gitkeep
 
 png
+svg
